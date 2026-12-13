@@ -19,8 +19,18 @@ st.markdown("""
 
 with st.sidebar:
     st.title("🌍 WA Intelligence Hub")
-    page = st.radio("Navigate", ["Daily Briefing", "Live News", "Geopolitical Analysis",
-                                 "Socratic Thinking Room", "Vocabulary Lab", "My Learning"])
+  
+page = st.radio(
+    "Navigate",
+    [
+        "News & Daily Intelligence",
+        "Geopolitical Analysis",
+        "Socratic Thinking Room",
+        "Vocabulary Lab",
+        "My Learning"
+    ]
+)
+
     st.divider()
     st.caption("Sources are retrieved from public RSS feeds. AI analysis requires a Groq API key.")
     st.caption("Set GROQ_API_KEY in .streamlit/secrets.toml or your environment.")
@@ -52,7 +62,7 @@ def article_card(a, show_button=True):
                 st.session_state["page_jump"] = "Geopolitical Analysis"
                 st.rerun()
 
-if page in ("Daily Briefing", "Live News"):
+elif page == "Geopolitical Analysis":
     col1, col2, col3 = st.columns([2,1,1])
     with col1:
         category = st.selectbox("News category", ["All"] + CATEGORIES)
