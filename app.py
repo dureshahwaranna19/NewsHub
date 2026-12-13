@@ -22,6 +22,136 @@ from ai import (
     extract_vocabulary
 )
 
+import re
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    HRFlowable
+)
+
+
+def create_pdf(title, content):
+
+    buffer = BytesIO()
+
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=0.65 * inch,
+        leftMargin=0.65 * inch,
+        topMargin=0.65 * inch,
+        bottomMargin=0.65 * inch
+    )
+
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        "CustomTitle",
+        parent=styles["Title"],
+        fontSize=19,
+        leading=24,
+        alignment=TA_CENTER,
+        spaceAfter=18
+    )
+
+    heading_style = ParagraphStyle(
+        "CustomHeading",
+        parent=styles["Heading2"],
+        fontSize=13,
+        leading=17,
+        spaceBefore=12,
+        spaceAfter=7,
+        textColor=colors.HexColor("#1E5470")
+    )
+
+    body_style = ParagraphStyle(
+        "CustomBody",
+        parent=styles["BodyText"],
+        fontSize=9.5,
+        leading=14,
+        spaceAfter=7
+    )
+
+    story = []
+
+    story.append(
+        Paragraph(escape(title), title_style)
+    )
+
+    story.append(
+        HRFlowable(
+            width="100%",
+            thickness=1,
+            color=colors.HexColor("#1E5470")
+        )
+    )
+
+    story.append(Spacer(1, 15))
+
+    for line in content.splitlines():
+
+        line = line.strip()
+
+        if not line:
+            story.append(Spacer(1, 5))
+            continue
+
+        # Markdown headings
+        if line.startswith("#"):
+
+            heading = re.sub(r"^#+\s*", "", line)
+
+            story.append(
+                Paragraph(
+                    escape(heading),
+                    heading_style
+                )
+            )
+
+        # Markdown bullet points
+        elif line.startswith(("- ", "* ")):
+
+            bullet = escape(line[2:])
+
+            story.append(
+                Paragraph(
+                    "&#8226; " + bullet,
+                    body_style
+                )
+            )
+
+        else:
+
+            # Remove basic Markdown formatting
+            line = re.sub(r"\*\*(.*?)\*\*", r"\1", line)
+            line = re.sub(r"\*(.*?)\*", r"\1", line)
+            line = re.sub(r"`(.*?)`", r"\1", line)
+
+            story.append(
+                Paragraph(
+                    escape(line),
+                    body_style
+                )
+            )
+
+    document.build(story)
+
+    buffer.seek(0)
+
+    return buffer.getvalue()
+
+
+
+
 
 # =====================================================
 # 1. PAGE CONFIGURATION
