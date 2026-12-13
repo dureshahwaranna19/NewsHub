@@ -1,8 +1,24 @@
+
 import os
 import re
 import html
+from io import BytesIO
+from xml.sax.saxutils import escape
+
 import streamlit as st
 from groq import Groq
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    HRFlowable
+)
 
 from database import (
     init_db,
@@ -22,22 +38,10 @@ from ai import (
     extract_vocabulary
 )
 
-import re
-from io import BytesIO
-from xml.sax.saxutils import escape
 
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.units import inch
-from reportlab.platypus import (
-    SimpleDocTemplate,
-    Paragraph,
-    Spacer,
-    HRFlowable
-)
-
+# =====================================================
+# 1. PDF GENERATOR
+# =====================================================
 
 def create_pdf(title, content):
 
@@ -81,23 +85,17 @@ def create_pdf(title, content):
         spaceAfter=7
     )
 
-    story = []
-
-    story.append(
-        Paragraph(escape(title), title_style)
-    )
-
-    story.append(
+    story = [
+        Paragraph(escape(str(title)), title_style),
         HRFlowable(
             width="100%",
             thickness=1,
             color=colors.HexColor("#1E5470")
-        )
-    )
+        ),
+        Spacer(1, 15)
+    ]
 
-    story.append(Spacer(1, 15))
-
-    for line in content.splitlines():
+    for line in str(content).splitlines():
 
         line = line.strip()
 
@@ -105,7 +103,6 @@ def create_pdf(title, content):
             story.append(Spacer(1, 5))
             continue
 
-        # Markdown headings
         if line.startswith("#"):
 
             heading = re.sub(r"^#+\s*", "", line)
@@ -117,7 +114,6 @@ def create_pdf(title, content):
                 )
             )
 
-        # Markdown bullet points
         elif line.startswith(("- ", "* ")):
 
             bullet = escape(line[2:])
@@ -131,7 +127,6 @@ def create_pdf(title, content):
 
         else:
 
-            # Remove basic Markdown formatting
             line = re.sub(r"\*\*(.*?)\*\*", r"\1", line)
             line = re.sub(r"\*(.*?)\*", r"\1", line)
             line = re.sub(r"`(.*?)`", r"\1", line)
@@ -150,11 +145,8 @@ def create_pdf(title, content):
     return buffer.getvalue()
 
 
-
-
-
 # =====================================================
-# 1. PAGE CONFIGURATION
+# 2. PAGE CONFIGURATION
 # =====================================================
 
 st.set_page_config(
@@ -167,7 +159,7 @@ init_db()
 
 
 # =====================================================
-# 2. CUSTOM CSS
+# 3. CUSTOM CSS
 # =====================================================
 
 st.markdown(
@@ -194,7 +186,6 @@ st.markdown(
         color: #d8e8f2;
         margin-bottom: 0;
     }
-
     </style>
     """,
     unsafe_allow_html=True
@@ -202,7 +193,7 @@ st.markdown(
 
 
 # =====================================================
-# 3. SESSION STATE
+# 4. SESSION STATE
 # =====================================================
 
 DEFAULTS = {
@@ -215,12 +206,13 @@ DEFAULTS = {
 }
 
 for key, value in DEFAULTS.items():
+
     if key not in st.session_state:
         st.session_state[key] = value
 
 
 # =====================================================
-# 4. SIDEBAR
+# 5. SIDEBAR
 # =====================================================
 
 PAGES = [
@@ -253,7 +245,7 @@ with st.sidebar:
 
 
 # =====================================================
-# 5. MAIN HEADER
+# 6. MAIN HEADER
 # =====================================================
 
 st.markdown(
@@ -272,7 +264,7 @@ st.write("")
 
 
 # =====================================================
-# 6. CLEAN RSS TEXT
+# 7. CLEAN RSS TEXT
 # =====================================================
 
 def clean_text(raw_text):
@@ -299,7 +291,7 @@ def clean_text(raw_text):
 
 
 # =====================================================
-# 7. GROQ CONFIGURATION
+# 8. GROQ CONFIGURATION
 # =====================================================
 
 def get_groq_client():
@@ -310,6 +302,7 @@ def get_groq_client():
     )
 
     if not api_key:
+
         raise ValueError(
             "Groq API key is missing. Add GROQ_API_KEY "
             "in Streamlit Cloud Secrets."
@@ -330,7 +323,7 @@ def get_groq_model():
 
 
 # =====================================================
-# 8. FETCH NEWS
+# 9. FETCH NEWS
 # =====================================================
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -347,12 +340,8 @@ except Exception as e:
 
     articles = []
 
-    st.error(
-        f"News retrieval issue: {e}"
-    )
+    st.error(f"News retrieval issue: {e}")
 
-
-# Clean all retrieved articles
 
 for article in articles:
 
@@ -366,7 +355,7 @@ for article in articles:
 
 
 # =====================================================
-# 9. DAILY AI BRIEFING
+# 10. DAILY AI BRIEFING
 # =====================================================
 
 def generate_daily_briefing(news_items):
@@ -380,8 +369,6 @@ def generate_daily_briefing(news_items):
     model = get_groq_model()
 
     news_context = []
-
-    # Only five articles to reduce token consumption
 
     for index, article in enumerate(
         news_items[:5],
@@ -479,7 +466,7 @@ def generate_daily_briefing(news_items):
 
 
 # =====================================================
-# 10. SUMMARIZE STORY + VOCABULARY
+# 11. STORY SUMMARY + VOCABULARY
 # =====================================================
 
 def summarize_story_with_vocabulary(article):
@@ -579,7 +566,7 @@ def summarize_story_with_vocabulary(article):
 
 
 # =====================================================
-# 11. DISPLAY NEWS ARTICLE
+# 12. DISPLAY NEWS ARTICLE
 # =====================================================
 
 def article_card(article):
@@ -617,9 +604,7 @@ def article_card(article):
 
         col1, col2 = st.columns(2)
 
-        # ---------------------------------------------
         # ANALYSE STORY
-        # ---------------------------------------------
 
         with col1:
 
@@ -639,9 +624,7 @@ def article_card(article):
 
                 st.rerun()
 
-        # ---------------------------------------------
         # SUMMARY + VOCABULARY
-        # ---------------------------------------------
 
         with col2:
 
@@ -671,7 +654,7 @@ def article_card(article):
                         f"Could not summarize story: {e}"
                     )
 
-        # Display generated summary
+        # DISPLAY GENERATED SUMMARY
 
         saved_summary = st.session_state[
             "story_summaries"
@@ -684,28 +667,31 @@ def article_card(article):
                 expanded=True
             ):
 
-                st.markdown(
+                st.markdown(saved_summary)
+
+                # CREATE REAL PDF
+
+                pdf_data = create_pdf(
+                    "News Story Summary & Vocabulary",
                     saved_summary
                 )
 
                 st.download_button(
-                    "Download Story Summary",
-                    data=saved_summary,
-                    file_name="story_summary.md",
-                    mime="text/markdown",
-                    key=f"download_{story_key}"
+                    label="📄 Download Story Summary (PDF)",
+                    data=pdf_data,
+                    file_name="story_summary.pdf",
+                    mime="application/pdf",
+                    key=f"download_pdf_{story_key}"
                 )
 
 
 # =====================================================
-# 12. NEWS & DAILY INTELLIGENCE
+# 13. NEWS & DAILY INTELLIGENCE
 # =====================================================
 
 if st.session_state["page"] == "News & Daily Intelligence":
 
-    st.subheader(
-        "News & Daily Intelligence"
-    )
+    st.subheader("News & Daily Intelligence")
 
     st.write(
         "Read the latest reports and generate "
@@ -754,15 +740,11 @@ if st.session_state["page"] == "News & Daily Intelligence":
         ]
     )
 
-    # =================================================
     # DAILY BRIEFING TAB
-    # =================================================
 
     with briefing_tab:
 
-        st.markdown(
-            "### Today's Intelligence Briefing"
-        )
+        st.markdown("### Today's Intelligence Briefing")
 
         st.caption(
             "AI summarizes up to five available news stories."
@@ -770,9 +752,7 @@ if st.session_state["page"] == "News & Daily Intelligence":
 
         if not filtered_articles:
 
-            st.warning(
-                "No news articles are available."
-            )
+            st.warning("No news articles are available.")
 
         else:
 
@@ -814,22 +794,26 @@ if st.session_state["page"] == "News & Daily Intelligence":
                     st.session_state["briefing_result"]
                 )
 
-                st.download_button(
-                    "Download Daily Briefing",
-                    data=st.session_state["briefing_result"],
-                    file_name="daily_world_affairs_briefing.md",
-                    mime="text/markdown"
+                # CREATE REAL PDF
+
+                pdf_data = create_pdf(
+                    "Daily World Affairs Intelligence Briefing",
+                    st.session_state["briefing_result"]
                 )
 
-    # =================================================
+                st.download_button(
+                    label="📄 Download Daily Briefing (PDF)",
+                    data=pdf_data,
+                    file_name="daily_world_affairs_briefing.pdf",
+                    mime="application/pdf",
+                    key="daily_briefing_pdf"
+                )
+
     # LATEST NEWS TAB
-    # =================================================
 
     with latest_tab:
 
-        st.markdown(
-            "### Latest Available News"
-        )
+        st.markdown("### Latest Available News")
 
         st.caption(
             "Latest reports retrieved from your RSS feeds."
@@ -837,9 +821,7 @@ if st.session_state["page"] == "News & Daily Intelligence":
 
         if not filtered_articles:
 
-            st.warning(
-                "No news stories were retrieved."
-            )
+            st.warning("No news stories were retrieved.")
 
         else:
 
@@ -849,23 +831,19 @@ if st.session_state["page"] == "News & Daily Intelligence":
 
 
 # =====================================================
-# 13. GEOPOLITICAL ANALYSIS
+# 14. GEOPOLITICAL ANALYSIS
 # =====================================================
 
 elif st.session_state["page"] == "Geopolitical Analysis":
 
-    st.subheader(
-        "Behind the Headlines"
-    )
+    st.subheader("Behind the Headlines")
 
     st.write(
         "Understand the interests, strategies, motivations "
         "and possible consequences behind international events."
     )
 
-    selected = st.session_state.get(
-        "selected_article"
-    )
+    selected = st.session_state.get("selected_article")
 
     if selected:
 
@@ -875,15 +853,9 @@ elif st.session_state["page"] == "Geopolitical Analysis":
 
         title = selected["title"]
 
-        context = selected.get(
-            "summary",
-            ""
-        )
+        context = selected.get("summary", "")
 
-        source = selected.get(
-            "link",
-            ""
-        )
+        source = selected.get("link", "")
 
         if st.button("Clear selected story"):
 
@@ -906,9 +878,7 @@ elif st.session_state["page"] == "Geopolitical Analysis":
             height=150
         )
 
-        source = st.text_input(
-            "Source URL (optional)"
-        )
+        source = st.text_input("Source URL (optional)")
 
     if st.button(
         "Generate Deep Analysis",
@@ -932,20 +902,16 @@ elif st.session_state["page"] == "Geopolitical Analysis":
 
         except Exception as e:
 
-            st.error(
-                f"Analysis error: {e}"
-            )
+            st.error(f"Analysis error: {e}")
 
 
 # =====================================================
-# 14. SOCRATIC THINKING ROOM
+# 15. SOCRATIC THINKING ROOM
 # =====================================================
 
 elif st.session_state["page"] == "Socratic Thinking Room":
 
-    st.subheader(
-        "Think Like a Policy Analyst"
-    )
+    st.subheader("Think Like a Policy Analyst")
 
     st.write(
         "Develop independent thinking through challenging "
@@ -1047,7 +1013,7 @@ elif st.session_state["page"] == "Socratic Thinking Room":
 
 
 # =====================================================
-# 15. VOCABULARY LAB
+# 16. VOCABULARY LAB
 # =====================================================
 
 elif st.session_state["page"] == "Vocabulary Lab":
@@ -1107,9 +1073,7 @@ elif st.session_state["page"] == "Vocabulary Lab":
 
     st.divider()
 
-    st.markdown(
-        "### Saved Vocabulary Sets"
-    )
+    st.markdown("### Saved Vocabulary Sets")
 
     for item in list_vocab():
 
@@ -1119,24 +1083,18 @@ elif st.session_state["page"] == "Vocabulary Lab":
             + item["topic"][:70]
         ):
 
-            st.markdown(
-                item["content"]
-            )
+            st.markdown(item["content"])
 
 
 # =====================================================
-# 16. MY LEARNING
+# 17. MY LEARNING
 # =====================================================
 
 elif st.session_state["page"] == "My Learning":
 
-    st.subheader(
-        "Your Learning Record"
-    )
+    st.subheader("Your Learning Record")
 
-    st.markdown(
-        "### Saved Articles"
-    )
+    st.markdown("### Saved Articles")
 
     saved = list_saved()
 
@@ -1156,9 +1114,7 @@ elif st.session_state["page"] == "My Learning":
 
     st.divider()
 
-    st.markdown(
-        "### Analytical Practice"
-    )
+    st.markdown("### Analytical Practice")
 
     progress = st.session_state.get(
         "progress_cache",
@@ -1174,10 +1130,6 @@ elif st.session_state["page"] == "My Learning":
 
         for item in progress:
 
-            with st.expander(
-                item["topic"]
-            ):
+            with st.expander(item["topic"]):
 
-                st.markdown(
-                    item["feedback"]
-                )
+                st.markdown(item["feedback"])
