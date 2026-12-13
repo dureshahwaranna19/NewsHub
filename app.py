@@ -37,7 +37,7 @@ init_db()
 
 
 # =====================================================
-# 2. CUSTOM DESIGN
+# 2. CUSTOM CSS
 # =====================================================
 
 st.markdown(
@@ -65,10 +65,6 @@ st.markdown(
         margin-bottom: 0;
     }
 
-    .small-muted {
-        color: #718096;
-        font-size: 0.88rem;
-    }
     </style>
     """,
     unsafe_allow_html=True
@@ -76,30 +72,28 @@ st.markdown(
 
 
 # =====================================================
-# 3. INITIALIZE SESSION STATE
+# 3. SESSION STATE
 # =====================================================
 
-if "page" not in st.session_state:
-    st.session_state["page"] = "News & Daily Intelligence"
+DEFAULTS = {
+    "page": "News & Daily Intelligence",
+    "selected_article": None,
+    "question": None,
+    "topic": "",
+    "briefing_result": None,
+    "story_summaries": {}
+}
 
-if "selected_article" not in st.session_state:
-    st.session_state["selected_article"] = None
-
-if "question" not in st.session_state:
-    st.session_state["question"] = None
-
-if "topic" not in st.session_state:
-    st.session_state["topic"] = ""
-
-if "briefing_result" not in st.session_state:
-    st.session_state["briefing_result"] = None
+for key, value in DEFAULTS.items():
+    if key not in st.session_state:
+        st.session_state[key] = value
 
 
 # =====================================================
-# 4. SIDEBAR NAVIGATION
+# 4. SIDEBAR
 # =====================================================
 
-pages = [
+PAGES = [
     "News & Daily Intelligence",
     "Geopolitical Analysis",
     "Socratic Thinking Room",
@@ -108,21 +102,22 @@ pages = [
 ]
 
 with st.sidebar:
+
     st.title("🌍 WA Intelligence Hub")
 
-    selected_page = st.radio(
+    st.session_state["page"] = st.radio(
         "Navigate",
-        pages,
-        index=pages.index(st.session_state["page"])
-        if st.session_state["page"] in pages else 0
+        PAGES,
+        index=PAGES.index(st.session_state["page"])
     )
-
-    st.session_state["page"] = selected_page
 
     st.divider()
 
     st.caption(
-        "News is retrieved from public RSS feeds. "
+        "News is retrieved from public RSS feeds."
+    )
+
+    st.caption(
         "AI features require a Groq API key."
     )
 
@@ -151,17 +146,12 @@ st.write("")
 # =====================================================
 
 def clean_text(raw_text):
-    """
-    Remove HTML tags and unwanted characters
-    from RSS titles and summaries.
-    """
 
     if not raw_text:
         return ""
 
     text = str(raw_text)
 
-    # Remove script and style blocks
     text = re.sub(
         r"<(script|style).*?>.*?</\1>",
         "",
@@ -169,45 +159,17 @@ def clean_text(raw_text):
         flags=re.IGNORECASE | re.DOTALL
     )
 
-    # Remove HTML tags
     text = re.sub(r"<[^>]+>", " ", text)
 
-    # Decode HTML entities
     text = html.unescape(text)
 
-    # Normalize whitespace
     text = re.sub(r"\s+", " ", text)
 
     return text.strip()
 
 
 # =====================================================
-# 7. RETRIEVE NEWS
-# =====================================================
-
-@st.cache_data(ttl=900, show_spinner=False)
-def get_feed():
-    return fetch_news()
-
-
-try:
-    articles = get_feed()
-
-except Exception as e:
-    articles = []
-    st.error(f"News retrieval issue: {e}")
-
-
-# Clean RSS content before displaying it
-for article in articles:
-    article["title"] = clean_text(article.get("title", ""))
-    article["summary"] = clean_text(
-        article.get("summary", "")
-    )
-
-
-# =====================================================
-# 8. GROQ CONFIGURATION
+# 7. GROQ CONFIGURATION
 # =====================================================
 
 def get_groq_client():
@@ -230,95 +192,138 @@ def get_groq_model():
 
     return st.secrets.get(
         "GROQ_MODEL",
-        os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        os.getenv(
+            "GROQ_MODEL",
+            "openai/gpt-oss-120b"
+        )
     )
 
 
 # =====================================================
-# 9. AI DAILY NEWS BRIEFING
+# 8. FETCH NEWS
+# =====================================================
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_feed():
+
+    return fetch_news()
+
+
+try:
+
+    articles = get_feed()
+
+except Exception as e:
+
+    articles = []
+
+    st.error(
+        f"News retrieval issue: {e}"
+    )
+
+
+# Clean all retrieved articles
+
+for article in articles:
+
+    article["title"] = clean_text(
+        article.get("title", "")
+    )
+
+    article["summary"] = clean_text(
+        article.get("summary", "")
+    )
+
+
+# =====================================================
+# 9. DAILY AI BRIEFING
 # =====================================================
 
 def generate_daily_briefing(news_items):
 
     if not news_items:
+
         return "No news articles are currently available."
 
     client = get_groq_client()
+
     model = get_groq_model()
 
-    news_context = ""
+    news_context = []
 
-    for index, article in enumerate(news_items[:20], start=1):
+    # Only five articles to reduce token consumption
 
-        news_context += f"""
-        NEWS {index}
+    for index, article in enumerate(
+        news_items[:5],
+        start=1
+    ):
 
-        Title: {article.get('title', '')}
+        title = clean_text(
+            article.get("title", "")
+        )[:200]
 
-        Source: {article.get('source', '')}
+        summary = clean_text(
+            article.get("summary", "")
+        )[:350]
 
-        Category: {article.get('category', '')}
+        news_context.append(
+            f"""
+            STORY {index}
 
-        Published: {article.get('published', '')}
+            Title: {title}
 
-        Summary: {article.get('summary', '')}
+            Source: {article.get('source', '')}
 
-        Original report: {article.get('link', '')}
+            Category: {article.get('category', '')}
 
-        ------------------------------
-        """
+            Published: {article.get('published', '')}
+
+            Summary: {summary}
+            """
+        )
 
     prompt = f"""
-    You are an international affairs research analyst.
+    Prepare a concise daily world affairs briefing.
 
-    Prepare a consolidated daily news intelligence briefing
-    using ONLY the news information supplied below.
+    Use only the supplied information.
 
-    IMPORTANT RULES:
+    Do not invent facts, figures or events.
 
-    1. Do not invent facts, figures, events or quotations.
-    2. Do not present assumptions as verified facts.
-    3. Clearly distinguish reported facts from analysis.
-    4. If information is insufficient, say so.
-    5. Avoid repeating the same story.
-    6. Prioritize important developments rather than simply
-       following the order of the articles.
-    7. Use clear, professional English.
+    Clearly distinguish reported facts from analysis.
 
     STRUCTURE:
 
     # Daily World Affairs Intelligence Briefing
 
     ## 1. Top Developments
-    Identify the most important developments.
+    Summarize the most important stories.
 
     ## 2. Pakistan
     Explain important developments concerning Pakistan.
 
     ## 3. International Affairs
-    Summarize significant global political and diplomatic events.
+    Explain important international developments.
 
     ## 4. Global Economy
-    Explain important economic developments, if available.
+    Explain economic developments if available.
 
-    ## 5. Strategic Analysis
-    Explain the interests of the main actors and the
-    possible geopolitical significance of these events.
-    Clearly label this as analysis, not confirmed fact.
+    ## 5. Geopolitical Analysis
+    Explain the interests of the main actors.
+    Clearly identify this as analysis.
 
     ## 6. Implications for Pakistan
-    Explain potential political, economic, diplomatic
-    and security implications.
+    Explain possible diplomatic, economic and
+    security implications.
 
     ## 7. What to Watch Next
-    Identify developments that deserve monitoring.
+    Identify important developments to monitor.
 
-    ## 8. Important Sources
-    List the article titles and their publishers.
+    ## 8. Sources
+    List the publishers and article titles.
 
     NEWS INFORMATION:
 
-    {news_context}
+    {' '.join(news_context)}
     """
 
     response = client.chat.completions.create(
@@ -327,7 +332,7 @@ def generate_daily_briefing(news_items):
             {
                 "role": "system",
                 "content": (
-                    "You are a careful, evidence-based "
+                    "You are a concise, evidence-based "
                     "international affairs analyst."
                 )
             },
@@ -337,21 +342,127 @@ def generate_daily_briefing(news_items):
             }
         ],
         temperature=0.3,
-        max_tokens=5000
+        max_tokens=1800
     )
 
     return response.choices[0].message.content
 
 
 # =====================================================
-# 10. ARTICLE DISPLAY
+# 10. SUMMARIZE STORY + VOCABULARY
 # =====================================================
 
-def article_card(article, show_button=True):
+def summarize_story_with_vocabulary(article):
+
+    client = get_groq_client()
+
+    model = get_groq_model()
+
+    title = clean_text(
+        article.get("title", "")
+    )[:250]
+
+    summary = clean_text(
+        article.get("summary", "")
+    )[:2500]
+
+    prompt = f"""
+    You are an international affairs teacher.
+
+    Explain the following news story to a student
+    studying international relations.
+
+    TITLE:
+    {title}
+
+    SOURCE:
+    {article.get('source', '')}
+
+    AVAILABLE ARTICLE INFORMATION:
+    {summary}
+
+    Prepare the following:
+
+    # 1. Story Summary
+
+    Explain the story in simple English.
+    Target approximately 120-150 words.
+
+    # 2. Key Points
+
+    Give 4 important points.
+
+    # 3. Why Does This Matter?
+
+    Explain its political, economic, diplomatic
+    or strategic significance.
+
+    # 4. Main Actors and Their Interests
+
+    Identify important countries or organizations
+    and explain their interests where supported.
+
+    # 5. Difficult Vocabulary
+
+    Select 5-7 useful difficult words or expressions.
+
+    For each word provide:
+
+    - Word or expression
+    - Simple English meaning
+    - Sindhi meaning in Sindhi script
+    - One easy English example sentence
+
+    # 6. Analytical Question
+
+    Ask one challenging question that develops
+    independent thinking.
+
+    IMPORTANT:
+
+    Do not invent facts.
+    Do not claim you have read the full article.
+    Be honest about missing information.
+    Use simple English.
+    """
+
+    response = client.chat.completions.create(
+        model=model,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a careful international "
+                    "affairs educator."
+                )
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        temperature=0.3,
+        max_tokens=1600
+    )
+
+    return response.choices[0].message.content
+
+
+# =====================================================
+# 11. DISPLAY NEWS ARTICLE
+# =====================================================
+
+def article_card(article):
+
+    article_link = article.get("link", "")
+
+    story_key = str(abs(hash(article_link)))
 
     with st.container(border=True):
 
-        st.markdown(f"**{article['title']}**")
+        st.markdown(
+            f"**{article['title']}**"
+        )
 
         st.caption(
             f"{article.get('source', 'Unknown source')} "
@@ -364,24 +475,28 @@ def article_card(article, show_button=True):
         if summary:
 
             st.write(
-                summary[:700] +
-                ("…" if len(summary) > 700 else "")
+                summary[:650]
+                + ("…" if len(summary) > 650 else "")
             )
 
-        st.markdown(
-            f"[Read original report]({article['link']})"
-        )
+        if article_link:
 
-        if show_button:
-
-            button_key = (
-                "analyse_"
-                + str(abs(hash(article["link"])))
+            st.markdown(
+                f"[Read original report]({article_link})"
             )
+
+        col1, col2 = st.columns(2)
+
+        # ---------------------------------------------
+        # ANALYSE STORY
+        # ---------------------------------------------
+
+        with col1:
 
             if st.button(
                 "Analyse this story",
-                key=button_key
+                key=f"analyse_{story_key}",
+                use_container_width=True
             ):
 
                 save_article(article)
@@ -394,21 +509,79 @@ def article_card(article, show_button=True):
 
                 st.rerun()
 
+        # ---------------------------------------------
+        # SUMMARY + VOCABULARY
+        # ---------------------------------------------
+
+        with col2:
+
+            if st.button(
+                "Summarize + Vocabulary",
+                key=f"summary_{story_key}",
+                use_container_width=True
+            ):
+
+                try:
+
+                    with st.spinner(
+                        "Preparing story summary and vocabulary..."
+                    ):
+
+                        result = summarize_story_with_vocabulary(
+                            article
+                        )
+
+                        st.session_state["story_summaries"][
+                            article_link
+                        ] = result
+
+                except Exception as e:
+
+                    st.error(
+                        f"Could not summarize story: {e}"
+                    )
+
+        # Display generated summary
+
+        saved_summary = st.session_state[
+            "story_summaries"
+        ].get(article_link)
+
+        if saved_summary:
+
+            with st.expander(
+                "Story Summary and Difficult Vocabulary",
+                expanded=True
+            ):
+
+                st.markdown(
+                    saved_summary
+                )
+
+                st.download_button(
+                    "Download Story Summary",
+                    data=saved_summary,
+                    file_name="story_summary.md",
+                    mime="text/markdown",
+                    key=f"download_{story_key}"
+                )
+
 
 # =====================================================
-# 11. NEWS & DAILY INTELLIGENCE
+# 12. NEWS & DAILY INTELLIGENCE
 # =====================================================
 
 if st.session_state["page"] == "News & Daily Intelligence":
 
-    st.subheader("News & Daily Intelligence")
-
-    st.caption(
-        "One central news section for daily AI summaries "
-        "and the latest available reports."
+    st.subheader(
+        "News & Daily Intelligence"
     )
 
-    # News category filter
+    st.write(
+        "Read the latest reports and generate "
+        "one consolidated daily intelligence briefing."
+    )
+
     col1, col2, col3 = st.columns([2, 1, 1])
 
     with col1:
@@ -436,43 +609,46 @@ if st.session_state["page"] == "News & Daily Intelligence":
             st.rerun()
 
     filtered_articles = [
-        article for article in articles
+        article
+        for article in articles
         if category == "All"
         or article.get("category") == category
     ]
 
     st.divider()
 
-    # Two complementary views of the same feed
     briefing_tab, latest_tab = st.tabs(
-        ["📊 Daily AI Briefing", "📰 Latest News"]
+        [
+            "📊 Daily AI Briefing",
+            "📰 Latest News"
+        ]
     )
 
-    # -------------------------------------------------
-    # DAILY AI BRIEFING
-    # -------------------------------------------------
+    # =================================================
+    # DAILY BRIEFING TAB
+    # =================================================
 
     with briefing_tab:
 
-        st.markdown("### Today's Intelligence Briefing")
+        st.markdown(
+            "### Today's Intelligence Briefing"
+        )
 
-        st.write(
-            "Generate one consolidated summary of the "
-            "important available news instead of reading "
-            "every article separately."
+        st.caption(
+            "AI summarizes up to five available news stories."
         )
 
         if not filtered_articles:
 
             st.warning(
-                "No news articles are available for this category."
+                "No news articles are available."
             )
 
         else:
 
-            st.caption(
-                f"Briefing based on {len(filtered_articles)} "
-                "retrieved articles."
+            st.info(
+                f"Available articles: {len(filtered_articles)}. "
+                "The briefing uses up to five stories."
             )
 
             if st.button(
@@ -480,23 +656,25 @@ if st.session_state["page"] == "News & Daily Intelligence":
                 type="primary"
             ):
 
-                with st.spinner(
-                    "Analysing news and preparing your briefing..."
-                ):
+                try:
 
-                    try:
+                    with st.spinner(
+                        "Preparing your daily briefing..."
+                    ):
 
                         result = generate_daily_briefing(
                             filtered_articles
                         )
 
-                        st.session_state["briefing_result"] = result
+                        st.session_state[
+                            "briefing_result"
+                        ] = result
 
-                    except Exception as e:
+                except Exception as e:
 
-                        st.error(
-                            f"Could not generate briefing: {e}"
-                        )
+                    st.error(
+                        f"Could not generate briefing: {e}"
+                    )
 
             if st.session_state["briefing_result"]:
 
@@ -513,24 +691,24 @@ if st.session_state["page"] == "News & Daily Intelligence":
                     mime="text/markdown"
                 )
 
-    # -------------------------------------------------
-    # LATEST NEWS
-    # -------------------------------------------------
+    # =================================================
+    # LATEST NEWS TAB
+    # =================================================
 
     with latest_tab:
 
-        st.markdown("### Latest Available News")
+        st.markdown(
+            "### Latest Available News"
+        )
 
         st.caption(
-            "Latest reports retrieved from your connected "
-            "RSS sources. Refresh to check for new articles."
+            "Latest reports retrieved from your RSS feeds."
         )
 
         if not filtered_articles:
 
             st.warning(
-                "No news stories were retrieved. "
-                "Try refreshing later."
+                "No news stories were retrieved."
             )
 
         else:
@@ -541,19 +719,23 @@ if st.session_state["page"] == "News & Daily Intelligence":
 
 
 # =====================================================
-# 12. GEOPOLITICAL ANALYSIS
+# 13. GEOPOLITICAL ANALYSIS
 # =====================================================
 
 elif st.session_state["page"] == "Geopolitical Analysis":
 
-    st.subheader("Behind the Headlines")
+    st.subheader(
+        "Behind the Headlines"
+    )
 
     st.write(
         "Understand the interests, strategies, motivations "
         "and possible consequences behind international events."
     )
 
-    selected = st.session_state.get("selected_article")
+    selected = st.session_state.get(
+        "selected_article"
+    )
 
     if selected:
 
@@ -563,9 +745,15 @@ elif st.session_state["page"] == "Geopolitical Analysis":
 
         title = selected["title"]
 
-        context = selected.get("summary", "")
+        context = selected.get(
+            "summary",
+            ""
+        )
 
-        source = selected.get("link", "")
+        source = selected.get(
+            "link",
+            ""
+        )
 
         if st.button("Clear selected story"):
 
@@ -598,11 +786,11 @@ elif st.session_state["page"] == "Geopolitical Analysis":
         disabled=not (title or context)
     ):
 
-        with st.spinner(
-            "Preparing geopolitical analysis..."
-        ):
+        try:
 
-            try:
+            with st.spinner(
+                "Preparing geopolitical analysis..."
+            ):
 
                 result = explain_article(
                     title,
@@ -612,24 +800,26 @@ elif st.session_state["page"] == "Geopolitical Analysis":
 
                 st.markdown(result)
 
-            except Exception as e:
+        except Exception as e:
 
-                st.error(
-                    f"Analysis error: {e}"
-                )
+            st.error(
+                f"Analysis error: {e}"
+            )
 
 
 # =====================================================
-# 13. SOCRATIC THINKING ROOM
+# 14. SOCRATIC THINKING ROOM
 # =====================================================
 
 elif st.session_state["page"] == "Socratic Thinking Room":
 
-    st.subheader("Think Like a Policy Analyst")
+    st.subheader(
+        "Think Like a Policy Analyst"
+    )
 
     st.write(
-        "Develop independent thinking through difficult "
-        "questions about politics, diplomacy and international affairs."
+        "Develop independent thinking through challenging "
+        "questions about politics, diplomacy and world affairs."
     )
 
     topic = st.text_input(
@@ -656,21 +846,24 @@ elif st.session_state["page"] == "Socratic Thinking Room":
         type="primary"
     ):
 
-        with st.spinner(
-            "Generating a challenging question..."
-        ):
+        try:
 
-            try:
+            with st.spinner(
+                "Generating a challenging question..."
+            ):
 
                 st.session_state["question"] = (
-                    ask_analytical_question(topic, level)
+                    ask_analytical_question(
+                        topic,
+                        level
+                    )
                 )
 
                 st.session_state["topic"] = topic
 
-            except Exception as e:
+        except Exception as e:
 
-                st.error(str(e))
+            st.error(str(e))
 
     if st.session_state.get("question"):
 
@@ -697,11 +890,11 @@ elif st.session_state["page"] == "Socratic Thinking Room":
             disabled=len(answer.strip()) < 30
         ):
 
-            with st.spinner(
-                "Evaluating your argument..."
-            ):
+            try:
 
-                try:
+                with st.spinner(
+                    "Evaluating your argument..."
+                ):
 
                     feedback = evaluate_answer(
                         st.session_state["topic"],
@@ -718,13 +911,13 @@ elif st.session_state["page"] == "Socratic Thinking Room":
                         feedback
                     )
 
-                except Exception as e:
+            except Exception as e:
 
-                    st.error(str(e))
+                st.error(str(e))
 
 
 # =====================================================
-# 14. VOCABULARY LAB
+# 15. VOCABULARY LAB
 # =====================================================
 
 elif st.session_state["page"] == "Vocabulary Lab":
@@ -735,7 +928,7 @@ elif st.session_state["page"] == "Vocabulary Lab":
 
     st.write(
         "Learn difficult international affairs terminology "
-        "with simple English explanations and practical usage."
+        "with simple English explanations."
     )
 
     vocab_text = st.text_area(
@@ -760,11 +953,11 @@ elif st.session_state["page"] == "Vocabulary Lab":
         disabled=not vocab_text.strip()
     ):
 
-        with st.spinner(
-            "Extracting important vocabulary..."
-        ):
+        try:
 
-            try:
+            with st.spinner(
+                "Extracting important vocabulary..."
+            ):
 
                 terms = extract_vocabulary(
                     vocab_text,
@@ -778,13 +971,15 @@ elif st.session_state["page"] == "Vocabulary Lab":
                     terms
                 )
 
-            except Exception as e:
+        except Exception as e:
 
-                st.error(str(e))
+            st.error(str(e))
 
     st.divider()
 
-    st.markdown("### Saved Vocabulary Sets")
+    st.markdown(
+        "### Saved Vocabulary Sets"
+    )
 
     for item in list_vocab():
 
@@ -800,14 +995,18 @@ elif st.session_state["page"] == "Vocabulary Lab":
 
 
 # =====================================================
-# 15. MY LEARNING
+# 16. MY LEARNING
 # =====================================================
 
 elif st.session_state["page"] == "My Learning":
 
-    st.subheader("Your Learning Record")
+    st.subheader(
+        "Your Learning Record"
+    )
 
-    st.markdown("### Saved Articles")
+    st.markdown(
+        "### Saved Articles"
+    )
 
     saved = list_saved()
 
@@ -827,7 +1026,9 @@ elif st.session_state["page"] == "My Learning":
 
     st.divider()
 
-    st.markdown("### Analytical Practice")
+    st.markdown(
+        "### Analytical Practice"
+    )
 
     progress = st.session_state.get(
         "progress_cache",
@@ -835,15 +1036,17 @@ elif st.session_state["page"] == "My Learning":
     )
 
     st.caption(
-        "Your submitted answers are saved through "
-        "the application's SQLite database."
+        "Your submitted answers and feedback are stored "
+        "through the SQLite database."
     )
 
     if progress:
 
         for item in progress:
 
-            with st.expander(item["topic"]):
+            with st.expander(
+                item["topic"]
+            ):
 
                 st.markdown(
                     item["feedback"]
